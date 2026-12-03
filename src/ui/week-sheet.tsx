@@ -4,8 +4,7 @@ import { courseUnits } from "../lib/course";
 import { stepDone, unitStages, unitSteps, type Step } from "../lib/flow";
 import type { Assignment } from "../lib/model";
 import {
-  calendarWeek,
-  unitDeadline,
+  planOf,
   weekRecord,
   type WeekRecord,
   type WeekStatus,
@@ -25,15 +24,21 @@ import { stickerVars } from "./unit-colors";
 const statusText: Record<WeekStatus, string> = {
   "on-time": "On time",
   late: "Late",
-  missed: "Missed",
+  overdue: "Late",
   current: "This week",
   upcoming: "Upcoming",
 };
 
 export const statusLine = (record: WeekRecord) =>
-  record.closedOn
-    ? `${statusText[record.status]} · closed ${friendlyDate(record.closedOn)}`
-    : statusText[record.status];
+  [
+    record.lateWeeks > 0
+      ? `${statusText[record.status]} ${record.lateWeeks} wk`
+      : statusText[record.status],
+    record.status === "overdue" && "in progress",
+    record.closedOn && `closed ${friendlyDate(record.closedOn)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 /** The week sheet. It keeps showing the last unit while it slides out. */
 export function WeekSheet({ unitId }: { unitId: string | undefined }) {
@@ -82,14 +87,15 @@ function WeekDetail({
   const record = weekRecord(state, today).find(
     (item) => item.unitId === unitId,
   );
-  const deadline = unitDeadline(unit.id, state.settings.startDate);
+  const unitPlan = planOf(state, today).units[unit.id]!;
+  const deadline = unitPlan.deadline;
   const project = latestAttempt("project", state.attempts);
   return (
     <div className="sheet-content" style={stickerVars(unit.id)}>
       <UnitThumb unitId={unit.id} />
       <header className="sheet-head">
         <p className="card-caption">
-          {unitCaption(unit)} · Plan week {calendarWeek(unit.id)}
+          {unitCaption(unit)} · Plan week {unitPlan.week}
         </p>
         <h2 className="sheet-title">{unit.topic}</h2>
         <p className="sheet-due">

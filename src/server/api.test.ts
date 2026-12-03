@@ -798,6 +798,7 @@ describe("public progress page on actual local D1", () => {
     expect(Object.keys(body).sort()).toEqual([
       "activeDays",
       "name",
+      "planWeeks",
       "startDate",
       "stepsDone",
       "studyMinutes",
@@ -806,10 +807,12 @@ describe("public progress page on actual local D1", () => {
       "today",
       "weeks",
     ]);
+    // Week 0 closed a week late, so everything after it, the finish included, shifted a week.
     expect(body).toMatchObject({
       name: "Ada",
       startDate: addDays(today(), -8),
-      targetDate: addDays(today(), -8 + 69),
+      targetDate: addDays(today(), -8 + 76),
+      planWeeks: 11,
       timezone: "Asia/Jakarta",
       today: today(),
       stepsDone: 3,
@@ -818,8 +821,9 @@ describe("public progress page on actual local D1", () => {
     });
     expect(
       body.weeks.map((week: { status: string }) => week.status).slice(0, 3),
-    ).toEqual(["late", "late", "current"]);
+    ).toEqual(["late", "on-time", "upcoming"]);
     expect(body.weeks[0].closedOn).toBe(today());
+    expect(body.weeks[0].lateWeeks).toBe(1);
     for (const secret of secrets) expect(text).not.toContain(secret);
     expect(text).not.toContain("sessions");
   });
@@ -838,7 +842,7 @@ describe("public progress page on actual local D1", () => {
     expect(post.status).toBe(405);
   });
 
-  it("renders the badge for private, on-track, late and missed records", async () => {
+  it("renders the badge for private, on-track, late and overdue records", async () => {
     const privateBadge = await get("/api/public/badge.svg");
     expect(privateBadge.status).toBe(200);
     expect(privateBadge.headers.get("Content-Type")).toBe("image/svg+xml");
@@ -860,19 +864,24 @@ describe("public progress page on actual local D1", () => {
         closeWeeks(["week-0", "week-1"], new Date().toISOString()),
       ),
     );
-    expect(await badgeText()).toEqual(["CS50x", "week 2 of 10 · 2 late"]);
+    expect(await badgeText()).toEqual(["CS50x", "week 2 of 11 · 1 late"]);
 
     await env.DB.prepare("DELETE FROM owner_state").run();
     await env.DB.prepare("DELETE FROM state_operations").run();
     await save(
       publicState(
         -15,
-        closeWeeks(["week-0", "week-1"], new Date().toISOString()),
+        // Week 0 closes a week ago, before Week 1's moved deadline, which then passes with Week 1 open.
+        closeWeeks(
+          ["week-0"],
+          new Date(Date.now() - 7 * 86_400_000).toISOString(),
+        ),
       ),
     );
     const svg = await (await get("/api/public/badge.svg")).text();
-    expect(svg).toContain("week 3 of 10 · 1 missed");
-    expect(svg).toContain("#b42318");
+    // Week 0 closed a week late; Week 1, shifted to its new date, is now late too and still open: 2 weeks of shift.
+    expect(svg).toContain("week 3 of 12 · 2 late");
+    expect(svg).toContain("#a16207");
     for (const secret of secrets) expect(svg).not.toContain(secret);
   });
 });

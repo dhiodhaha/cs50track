@@ -11,7 +11,16 @@ import {
   unitSteps,
 } from "./flow";
 import type { AppState, Attempt } from "./model";
-import { getPace, paceLabel, targetDate, weekRecord } from "./pace";
+import {
+  getPace,
+  overdueUnits,
+  paceLabel,
+  planOf,
+  shiftReason,
+  targetDate,
+  thisWeekStep,
+  weekRecord,
+} from "./pace";
 import { dueRecall, gradeRecall } from "./recall";
 import { createInitialState } from "./schedule";
 
@@ -133,11 +142,19 @@ describe("pace", () => {
 });
 
 describe("weekly record", () => {
-  const closeWeek1 = (date: string) => ({
+  /** Week 0 shares Week 1's deadline; closing it on time keeps Week 1 from moving. */
+  const week0OnTime = (): AppState => ({
     ...fresh(),
-    attempts: ["week-1-hello", "week-1-mario-less", "week-1-cash"].map((id) =>
-      pass(id, date),
-    ),
+    attempts: [pass("week-0-scratch", "2026-11-18")],
+  });
+  const closeWeek1 = (date: string) => ({
+    ...week0OnTime(),
+    attempts: [
+      pass("week-0-scratch", "2026-11-18"),
+      ...["week-1-hello", "week-1-mario-less", "week-1-cash"].map((id) =>
+        pass(id, date),
+      ),
+    ],
   });
 
   it("records a week closed by its deadline as on time", () => {
@@ -154,13 +171,14 @@ describe("weekly record", () => {
     expect(record.find((row) => row.unitId === "week-1")!.status).toBe("late");
   });
 
-  it("records an open week past its deadline as missed and keeps later weeks upcoming", () => {
-    const record = weekRecord(fresh(), "2026-11-25");
-    expect(record.find((row) => row.unitId === "week-1")!.status).toBe(
-      "missed",
-    );
+  it("records an open week past its deadline as late and in progress, and holds the weeks after it as upcoming", () => {
+    const record = weekRecord(week0OnTime(), "2026-11-25");
+    expect(record.find((row) => row.unitId === "week-1")).toMatchObject({
+      status: "overdue",
+      lateWeeks: 1,
+    });
     expect(record.find((row) => row.unitId === "week-2")!.status).toBe(
-      "current",
+      "upcoming",
     );
     expect(record.find((row) => row.unitId === "week-3")!.status).toBe(
       "upcoming",
@@ -189,5 +207,98 @@ describe("recall", () => {
     state = gradeRecall(state, "a", true, "2026-11-18");
     state = gradeRecall(state, "a", false, "2026-11-21");
     expect(state.study!.recall.a).toEqual({ level: 0, due: "2026-11-22" });
+  });
+});
+
+describe("overdue work", () => {
+  it("lists the one past-due unit and continues at its first unfinished step", () => {
+    const state = fresh();
+    const week0 = courseUnits.find((unit) => unit.id === "week-0")!;
+    const first = unitSteps(flow, week0)[0]!;
+    const done = completeStep(flow, state, first, "2026-11-18");
+    // Week 0 is overdue, so Week 1 and everything after it moved; only Week 0 is late.
+    const overdue = overdueUnits(flow, done, "2026-12-03");
+    expect(overdue.map((item) => item.unit.id)).toEqual(["week-0"]);
+    expect(overdue[0]!.left[0]!.id).toBe(unitSteps(flow, week0)[1]!.id);
+    expect(overdue[0]!.done).toBe(1);
+    expect(thisWeekStep(flow, done, "2026-12-03")?.unitId).toBe("week-1");
+  });
+
+  it("reports nothing before a deadline passes", () => {
+    expect(overdueUnits(flow, fresh(), "2026-11-20")).toEqual([]);
+    expect(
+      overdueUnits(flow, fresh(), "2026-11-24").map((item) => item.unit.id),
+    ).toEqual(["week-0"]);
+  });
+});
+
+describe("shifting plan", () => {
+  const week0OnTime = (): AppState => ({
+    ...fresh(),
+    attempts: [pass("week-0-scratch", "2026-11-18")],
+  });
+
+  it("holds every later week behind a late week, by as many weeks as it is late", () => {
+    // Week 0 on time; Week 1 due 23 November and still open on 3 December: 2 weeks late.
+    const plan = planOf(week0OnTime(), "2026-12-03");
+    expect(plan.units["week-1"]).toMatchObject({
+      deadline: "2026-11-23",
+      late: 2,
+    });
+    expect(plan.units["week-2"]).toMatchObject({
+      deadline: "2026-12-14",
+      late: 0,
+    });
+    expect(plan.units["week-3"]!.deadline).toBe("2026-12-21");
+    expect(plan).toMatchObject({ shift: 2, weeks: 12, targetDate: "2027-02-08" });
+    const record = weekRecord(week0OnTime(), "2026-12-03");
+    expect(record.find((row) => row.unitId === "week-1")).toMatchObject({
+      status: "overdue",
+      lateWeeks: 2,
+    });
+    // Week 2 waits behind Week 1: it is not this week's work yet.
+    expect(record.find((row) => row.unitId === "week-2")!.status).toBe(
+      "upcoming",
+    );
+    expect(shiftReason(record)).toBe("Week 1 is running late");
+  });
+
+  it("grows the shift while the late week stays open", () => {
+    expect(planOf(week0OnTime(), "2026-11-24").shift).toBe(1);
+    expect(planOf(week0OnTime(), "2026-12-01").shift).toBe(2);
+    expect(planOf(week0OnTime(), "2026-12-08").shift).toBe(3);
+  });
+
+  it("fixes the shift once the late week closes, so the answer is the same every day", () => {
+    const state: AppState = {
+      ...week0OnTime(),
+      attempts: [
+        pass("week-0-scratch", "2026-11-18"),
+        ...["week-1-hello", "week-1-mario-less", "week-1-cash"].map((id) =>
+          pass(id, "2026-12-02"),
+        ),
+      ],
+    };
+    for (const today of ["2026-12-03", "2026-12-10"]) {
+      const plan = planOf(state, today);
+      expect(plan.units["week-2"]!.deadline).toBe("2026-12-14");
+      expect(plan.shift).toBe(2);
+    }
+    expect(shiftReason(weekRecord(state, "2026-12-03"))).toBe(
+      "Week 1 ran late",
+    );
+  });
+
+  it("does not shift anything before a deadline passes", () => {
+    expect(planOf(week0OnTime(), "2026-11-20").shift).toBe(0);
+  });
+
+  it("never leaves more than one week overdue at once", () => {
+    for (const today of ["2026-12-03", "2027-01-15", "2027-04-01"]) {
+      const overdue = weekRecord(fresh(), today).filter(
+        (row) => row.status === "overdue",
+      );
+      expect(overdue).toHaveLength(1);
+    }
   });
 });

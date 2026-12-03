@@ -7,6 +7,7 @@ import {
   flow,
   freshState,
   noOverflow,
+  startedToday,
   steps,
 } from "./helpers";
 
@@ -27,7 +28,7 @@ const pixel = Buffer.from(
 test("Home leads with the week, the pace and a Start button for the first step", async ({
   page,
 }) => {
-  await freshState(page);
+  await freshState(page, startedToday);
   await page.goto("/#home");
   const now = page.locator(".home-now");
   await expect(now.getByText("Week 0 · Scratch")).toBeVisible();
@@ -45,7 +46,7 @@ test("Home leads with the week, the pace and a Start button for the first step",
 test("the course grid lists the twelve units in course order", async ({
   page,
 }) => {
-  await freshState(page);
+  await freshState(page, startedToday);
   await page.goto("/#home");
   const cards = page.locator(".course-card");
   await expect(cards).toHaveCount(12);
@@ -175,4 +176,47 @@ test("Home fits a 390px screen with one column of cards", async ({ page }) => {
       cards.map((card) => Math.round(card.getBoundingClientRect().left)),
     );
   expect(new Set(lefts).size).toBe(1);
+});
+
+test("Catch up lists the one late week, shifts the rest, and continues at its first unfinished step", async ({
+  page,
+}) => {
+  const week0 = unitFirstStep("week-0");
+  // Started three weeks ago, nothing done: Week 0 is 2 weeks late and everything after it waits behind it.
+  await freshState(page, (state) => ({
+    ...state,
+    settings: {
+      ...state.settings,
+      startDate: new Date(Date.now() - 17 * 86_400_000).toISOString().slice(0, 10),
+    },
+  }));
+  await page.goto("/#home");
+  const section = page.locator(".catch-up");
+  await expect(
+    section.getByRole("heading", { name: "Catch up · 1 late week" }),
+  ).toBeVisible();
+  await expect(section.locator(".catch-up-row")).toHaveCount(1);
+  await expect(page.getByText(/^Catching up · Week 0, Scratch$/)).toBeVisible();
+  await expect(
+    page.getByText(/^Plan shifted 2 weeks because Week 0 is running late\./),
+  ).toBeVisible();
+  await expect(
+    page.locator('.course-card[data-unit="week-0"] .card-status'),
+  ).toHaveText("Late 2 wk · in progress");
+  await expect(
+    page.getByRole("button", { name: /^Skip ahead to this week · Week 1, C/ }),
+  ).toBeVisible();
+  await section
+    .locator('.catch-up-row[data-unit="week-0"]')
+    .getByRole("button")
+    .click();
+  await expect(page).toHaveURL(new RegExp(`#session/${week0.id}$`));
+  await noOverflow(page, "catch up");
+});
+
+test("Catch up stays hidden while nothing is past due", async ({ page }) => {
+  await freshState(page, startedToday);
+  await page.goto("/#home");
+  await expect(page.locator(".home-now")).toBeVisible();
+  await expect(page.locator(".catch-up")).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AppState } from "./model";
-import { PLAN_WEEKS, currentWeek, targetDate, weekRecord } from "./pace";
+import { PLAN_WEEKS, currentWeek, planOf, weekRecord } from "./pace";
 import { dateInZone } from "./schedule";
 
 export const publicWeekSchema = z.object({
@@ -8,7 +8,8 @@ export const publicWeekSchema = z.object({
   title: z.string(),
   topic: z.string(),
   deadline: z.iso.date(),
-  status: z.enum(["on-time", "late", "missed", "current", "upcoming"]),
+  status: z.enum(["on-time", "late", "overdue", "current", "upcoming"]),
+  lateWeeks: z.number().int().nonnegative().default(0),
   closedOn: z.iso.date().nullable(),
   passed: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
@@ -20,6 +21,8 @@ export const publicSummarySchema = z.object({
   startDate: z.iso.date(),
   timezone: z.string(),
   targetDate: z.iso.date(),
+  /** Plan length in weeks after moves. Older records have none. */
+  planWeeks: z.number().int().positive().default(PLAN_WEEKS),
   today: z.iso.date(),
   weeks: z.array(publicWeekSchema),
   stepsDone: z.number().int().nonnegative(),
@@ -39,6 +42,7 @@ export function isPublic(
 
 export function publicSummary(state: AppState, now: Date): PublicSummary {
   const today = dateInZone(now, state.settings.timezone);
+  const plan = planOf(state, today);
   const seconds = state.sessions.reduce(
     (total, session) => total + session.elapsedSeconds,
     0,
@@ -47,7 +51,8 @@ export function publicSummary(state: AppState, now: Date): PublicSummary {
     name: state.study?.publicPage.name.trim() ?? "",
     startDate: state.settings.startDate,
     timezone: state.settings.timezone,
-    targetDate: targetDate(state.settings.startDate),
+    targetDate: plan.targetDate,
+    planWeeks: plan.weeks,
     today,
     weeks: weekRecord(state, today),
     stepsDone: countTrue(state.resources) + countTrue(state.milestones),
@@ -56,7 +61,7 @@ export function publicSummary(state: AppState, now: Date): PublicSummary {
   });
 }
 
-export type BadgeTone = "green" | "amber" | "red" | "grey";
+export type BadgeTone = "green" | "amber" | "grey";
 
 /** The right half of the badge, derived from the same record the page shows. */
 export function badgeStatus(summary: PublicSummary | null): {
@@ -69,13 +74,11 @@ export function badgeStatus(summary: PublicSummary | null): {
   if (summary.weeks.every((week) => week.closedOn !== null))
     return { text: "complete", tone: "green" };
   const week = Math.min(
-    PLAN_WEEKS,
+    summary.planWeeks,
     currentWeek(summary.today, summary.startDate),
   );
-  const head = `week ${week} of ${PLAN_WEEKS}`;
-  const missed = count("missed");
-  if (missed > 0) return { text: `${head} · ${missed} missed`, tone: "red" };
-  const late = count("late");
+  const head = `week ${week} of ${summary.planWeeks}`;
+  const late = count("late") + count("overdue");
   if (late > 0) return { text: `${head} · ${late} late`, tone: "amber" };
   return { text: `${head} · on track`, tone: "green" };
 }
@@ -83,7 +86,6 @@ export function badgeStatus(summary: PublicSummary | null): {
 const tones: Record<BadgeTone, string> = {
   green: "#2f7d4a",
   amber: "#a16207",
-  red: "#b42318",
   grey: "#6b7280",
 };
 

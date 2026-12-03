@@ -132,6 +132,7 @@ describe("publicSummary", () => {
     expect(Object.keys(publicSummary(state, now)).sort()).toEqual([
       "activeDays",
       "name",
+      "planWeeks",
       "startDate",
       "stepsDone",
       "studyMinutes",
@@ -167,25 +168,27 @@ describe("badge", () => {
     });
   });
 
-  it("counts a week closed after its deadline as late, in amber", () => {
+  it("counts a week closed after its deadline as late, in amber, and the week it moved as on time", () => {
     const state = fresh();
     state.attempts = closeFirstWeek(`${at(8)}T05:00:00.000Z`);
+    // Week 0 closed late; Week 1 shared its deadline, so it moved a week and closed inside it.
     expect(badgeStatus(summaryOn(state, 8))).toEqual({
-      text: "week 2 of 10 · 2 late",
+      text: "week 2 of 11 · 1 late",
       tone: "amber",
     });
   });
 
-  it("counts overdue unclosed weeks as missed, in red, ahead of late", () => {
+  it("counts an open overdue week as late, in amber, never red", () => {
     const state = fresh();
-    state.attempts = closeFirstWeek(`${at(15)}T05:00:00.000Z`);
+    // Week 0 closed a week late, shifting Week 1 to 30 November, which then passes with Week 1 open.
+    state.attempts = close("week-0", `${at(8)}T05:00:00.000Z`);
     expect(badgeStatus(summaryOn(state, 15))).toEqual({
-      text: "week 3 of 10 · 1 missed",
-      tone: "red",
+      text: "week 3 of 12 · 2 late",
+      tone: "amber",
     });
   });
 
-  it("caps the week at ten and reports complete when every week is closed", () => {
+  it("reports complete when every week is closed, and one late week however long the plan runs", () => {
     const state = fresh();
     state.attempts = courseUnits
       .filter((unit) => unit.groups.length > 0)
@@ -195,7 +198,7 @@ describe("badge", () => {
       tone: "green",
     });
     expect(badgeStatus(summaryOn(fresh(), 200)).text).toMatch(
-      /^week 10 of 10 · \d+ missed$/,
+      /^week \d+ of \d+ · 1 late$/,
     );
   });
 
