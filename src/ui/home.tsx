@@ -6,6 +6,7 @@ import {
   stepDone,
   unitStages,
   unitSteps,
+  type Stage,
   type Step,
 } from "../lib/flow";
 import type { CourseUnit } from "../lib/model";
@@ -33,9 +34,8 @@ import { RouteLink } from "./route-link";
 import { StageLine } from "./stage-line";
 import {
   attemptResult,
+  groupByStage,
   latestInGroup,
-  stageCaption,
-  stageOrdinal,
   stepGroup,
 } from "./steps";
 import { stickerVars } from "./unit-colors";
@@ -241,7 +241,16 @@ export function Home() {
   );
 }
 
-/** The steps of the unit that holds the next step, as cards in course order. */
+/** Shelf headings: the stage named once, so the tiles can carry titles instead of ordinals. */
+const shelfHeading: Record<Stage, string> = {
+  lecture: "Lectures",
+  section: "Section",
+  shorts: "Shorts",
+  problems: "Problem sets",
+  project: "Milestones",
+};
+
+/** The steps of the unit that holds the next step, one shelf of tiles per stage. */
 function ThisWeek({ unit, next }: { unit: CourseUnit; next: Step }) {
   const { state, flow, today } = useStudy();
   const steps = unitSteps(flow, unit);
@@ -261,51 +270,62 @@ function ThisWeek({ unit, next }: { unit: CourseUnit; next: Step }) {
       <h2 id="this-week-title" className="pill-label">
         {label} · {unit.title}, {unit.topic}
       </h2>
-      <ol className="step-grid">
-        {steps.map((step) => {
-          const done = stepDone(step, state);
-          const group = stepGroup(step);
-          const result = group && latestInGroup(group, state.attempts);
-          const isNext = step.id === next.id;
-          return (
-            <li key={step.id}>
-              <RouteLink
-                route={{ name: "session", stepId: step.id }}
-                className="step-card"
-                data-stage={step.stage}
-                data-done={done}
-                data-next={isNext}
-              >
-                <span className="step-tile">
-                  <span className="tile-caption">
-                    {stageCaption[step.stage]}
-                  </span>
-                  <span className="tile-ordinal">
-                    {stageOrdinal(step, steps)}
-                  </span>
-                  {done && (
-                    <span className="tile-chip">
-                      <Check size={12} strokeWidth={2.5} aria-hidden />
-                      Done
-                    </span>
-                  )}
-                  {isNext && (
-                    <span className="tile-chip" data-kind="next">
-                      Up next
-                    </span>
-                  )}
-                </span>
-                <span className="step-title">{step.title}</span>
-                <span className="step-meta">
-                  {step.minutes} min
-                  {group &&
-                    ` · ${result ? attemptResult(result) : "No result yet"}`}
-                </span>
-              </RouteLink>
-            </li>
-          );
-        })}
-      </ol>
+      {groupByStage(steps).map((group) => {
+        const finished = group.steps.filter((step) =>
+          stepDone(step, state),
+        ).length;
+        const minutes = group.steps.reduce((sum, step) => sum + step.minutes, 0);
+        return (
+          <section key={group.stage} className="shelf">
+            <h3 className="shelf-title">
+              {shelfHeading[group.stage]}
+              <span className="shelf-meta">
+                {finished} of {group.steps.length} done ·{" "}
+                {formatMinutes(minutes)}
+              </span>
+            </h3>
+            <ol className="step-grid">
+              {group.steps.map((step) => {
+                const done = stepDone(step, state);
+                const problem = stepGroup(step);
+                const result = problem && latestInGroup(problem, state.attempts);
+                const isNext = step.id === next.id;
+                return (
+                  <li key={step.id}>
+                    <RouteLink
+                      route={{ name: "session", stepId: step.id }}
+                      className="step-card"
+                      data-stage={step.stage}
+                      data-done={done}
+                      data-next={isNext}
+                    >
+                      <span className="step-title">{step.title}</span>
+                      <span className="step-foot">
+                        <span className="step-meta">
+                          {formatMinutes(step.minutes)}
+                          {problem &&
+                            ` · ${result ? attemptResult(result) : "No result yet"}`}
+                        </span>
+                        {done && (
+                          <span className="tile-chip">
+                            <Check size={12} strokeWidth={2.5} aria-hidden />
+                            Done
+                          </span>
+                        )}
+                        {isNext && (
+                          <span className="tile-chip" data-kind="next">
+                            Up next
+                          </span>
+                        )}
+                      </span>
+                    </RouteLink>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
     </section>
   );
 }
