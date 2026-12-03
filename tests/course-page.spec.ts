@@ -7,6 +7,7 @@ import { friendlyDate, plural } from "../src/ui/format";
 import {
   clearLoginRequests,
   compose,
+  startedToday,
   finishedBefore,
   flow,
   freshState,
@@ -135,6 +136,7 @@ test("This week lists the current unit's steps in order, with the next marked an
   const change = compose(
     finishedBefore(secondLecture.id),
     passed("week-1-cash", "2026-11-18T12:00:00.000Z", 88),
+    startedToday,
   );
   const state = change(createInitialState());
   await freshState(page, change);

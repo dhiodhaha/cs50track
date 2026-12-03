@@ -9,9 +9,20 @@ import {
   type Step,
 } from "../lib/flow";
 import type { CourseUnit } from "../lib/model";
-import { formatMinutes, getPace, paceLabel, unitDeadline } from "../lib/pace";
+import {
+  currentWeek,
+  formatMinutes,
+  getPace,
+  overdueUnits,
+  paceLabel,
+  planOf,
+  shiftReason,
+  thisWeekStep,
+  weekRecord,
+} from "../lib/pace";
 import { dueRecall } from "../lib/recall";
 import { sessionSeconds } from "../lib/sessions";
+import { CatchUp } from "./catch-up";
 import { useStudy } from "./context";
 import { CourseGrid, UnitThumb, unitCaption } from "./course-grid";
 import { useRecallPool } from "./data";
@@ -34,7 +45,8 @@ function PaceHeadline({ label }: { label: string }) {
   const cut = label.lastIndexOf(" ") + 1;
   return (
     <>
-      {label.slice(0, cut)}
+      {/* Keep "35 h 46 min" on one line; only the space before the last word may break. */}
+      {label.slice(0, cut - 1).replaceAll(" ", "\u00a0")}{" "}
       <span className="pace-word">{label.slice(cut)}</span>
     </>
   );
@@ -106,7 +118,7 @@ export function Home() {
     );
 
   const unit = courseUnits.find((item) => item.id === next.unitId)!;
-  const deadline = unitDeadline(unit.id, state.settings.startDate);
+  const deadline = planOf(state, today).units[unit.id]!.deadline;
   const left = daysUntil(today, deadline);
   const noun =
     unit.groups.length === 0
@@ -114,10 +126,17 @@ export function Home() {
       : unit.id === "project"
         ? "Project due"
         : "Problem set due";
+  const missed = overdueUnits(flow, state, today);
+  const catchingUp = missed.some((item) => item.unit.id === unit.id);
+  const ahead = catchingUp ? thisWeekStep(flow, state, today) : null;
+  const aheadUnit = ahead && courseUnits.find((item) => item.id === ahead.unitId)!;
+  const daily = state.settings.weekdayMinutes;
   const sentence =
-    pace.dueThisWeekMinutes > 0
-      ? `${formatMinutes(pace.dueThisWeekMinutes)} left this week, about ${formatMinutes(pace.perDayMinutes)} a day.`
-      : "Everything due this week is done.";
+    pace.dueThisWeekMinutes === 0
+      ? "Everything due this week is done."
+      : pace.perDayMinutes > daily
+        ? `${formatMinutes(pace.dueThisWeekMinutes)} left this week, more than your ${formatMinutes(daily)} a day can fit.`
+        : `${formatMinutes(pace.dueThisWeekMinutes)} left this week, about ${formatMinutes(pace.perDayMinutes)} a day.`;
 
   return (
     <section className="home" aria-labelledby="home-title">
@@ -159,6 +178,21 @@ export function Home() {
             Start · {next.title} · {next.minutes} min
           </button>
 
+          {ahead && aheadUnit && (
+            <p className="home-recall">
+              <button
+                type="button"
+                className="quiet-link"
+                onClick={() => {
+                  requestWarmup(ahead.id);
+                  navigate({ name: "session", stepId: ahead.id });
+                }}
+              >
+                Skip ahead to this week · {aheadUnit.title}, {aheadUnit.topic}
+              </button>
+            </p>
+          )}
+
           {due.length > 0 && (
             <p className="home-recall">
               <button
@@ -171,9 +205,22 @@ export function Home() {
             </p>
           )}
 
-          <p className="home-target">
-            {plural(pace.daysLeftInPlan, "day")} to {target}.
-          </p>
+          {pace.shift > 0 ? (
+            <p className="home-target" data-moved>
+              Plan shifted {plural(pace.shift, "week")} because{" "}
+              {shiftReason(weekRecord(state, today))}.{" "}
+              {plural(pace.daysLeftInPlan, "day")} to {target}, was{" "}
+              {friendlyDate(pace.originalTargetDate, {
+                day: "numeric",
+                month: "long",
+              })}
+              .
+            </p>
+          ) : (
+            <p className="home-target">
+              {plural(pace.daysLeftInPlan, "day")} to {target}.
+            </p>
+          )}
         </div>
 
         <aside className="now-card" aria-hidden style={stickerVars(unit.id)}>
@@ -186,6 +233,7 @@ export function Home() {
         </aside>
       </div>
 
+      {missed.length > 0 && <CatchUp missed={missed} />}
       {stats}
       <ThisWeek unit={unit} next={next} />
       <CourseGrid currentUnitId={unit.id} />
@@ -195,8 +243,15 @@ export function Home() {
 
 /** The steps of the unit that holds the next step, as cards in course order. */
 function ThisWeek({ unit, next }: { unit: CourseUnit; next: Step }) {
-  const { state, flow } = useStudy();
+  const { state, flow, today } = useStudy();
   const steps = unitSteps(flow, unit);
+  const plan = planOf(state, today).units[unit.id]!;
+  const label =
+    today > plan.deadline
+      ? "Catching up"
+      : plan.week === currentWeek(today, state.settings.startDate)
+        ? "This week"
+        : "Up next";
   return (
     <section
       className="this-week"
@@ -204,7 +259,7 @@ function ThisWeek({ unit, next }: { unit: CourseUnit; next: Step }) {
       style={stickerVars(unit.id)}
     >
       <h2 id="this-week-title" className="pill-label">
-        This week · {unit.title}, {unit.topic}
+        {label} · {unit.title}, {unit.topic}
       </h2>
       <ol className="step-grid">
         {steps.map((step) => {

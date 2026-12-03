@@ -10,6 +10,7 @@ import {
   readState,
   recallAnswered,
   steps,
+  startedToday,
 } from "./helpers";
 
 test.beforeAll(clearLoginRequests);
@@ -34,7 +35,7 @@ async function answerEverything(page: Page) {
 test("Home names the week, the pace, the stages and the first step", async ({
   page,
 }) => {
-  await freshState(page);
+  await freshState(page, startedToday);
   await page.goto("/#home");
   await expect(page.getByText("Week 0 · Scratch")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
@@ -69,7 +70,8 @@ test("Home shows the unit of the next step and warns when its week has passed", 
   }));
   await page.goto("/#home");
   await expect(page.getByText("Week 1 · C")).toBeVisible();
-  await expect(page.getByText(/Week 1 was due on 7 September/)).toBeVisible();
+  // Week 0 closed 11 weeks late on 18 November, so Week 1 shifted 11 weeks to 23 November.
+  await expect(page.getByText(/Week 1 was due on 23 November/)).toBeVisible();
   await expect(page.getByText(/Problem set due/)).toHaveCount(0);
 });
 

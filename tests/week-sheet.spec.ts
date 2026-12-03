@@ -3,6 +3,7 @@ import week0 from "../src/content/week-0";
 import { courseUnits } from "../src/lib/course";
 import { unitSteps } from "../src/lib/flow";
 import { calendarWeek, unitDeadline } from "../src/lib/pace";
+import { dateInZone } from "../src/lib/schedule";
 import { friendlyDate, longDate } from "../src/ui/format";
 import {
   clearLoginRequests,
@@ -119,7 +120,7 @@ test("the sheet's Start button opens the unit's next unfinished step, or it says
   ).toHaveCount(unitSteps(flow, unit("week-0")).length);
 });
 
-test("the sheet says how a week closed, or that it was missed", async ({
+test("the sheet says how a week closed, or how late it is while still in progress", async ({
   page,
 }) => {
   const closed = "2026-11-18T12:00:00.000Z";
@@ -135,12 +136,19 @@ test("the sheet says how a week closed, or that it was missed", async ({
   );
   await page.goto("/#home/unit/week-0");
   await expect(sheetOf(page).locator(".chip")).toHaveText(
-    `Late · closed ${friendlyDate("2026-11-18")}`,
+    // Due 7 October, closed 18 November: six weeks late.
+    `Late 6 wk · closed ${friendlyDate("2026-11-18")}`,
   );
 
   await freshState(page, startedOn("2026-10-01"));
   await page.goto("/#home/unit/week-0");
-  await expect(sheetOf(page).locator(".chip")).toHaveText("Missed");
+  const today = dateInZone(new Date(), "Asia/Jakarta");
+  const weeksLate = Math.ceil(
+    (Date.parse(today) - Date.parse("2026-10-07")) / (7 * 86_400_000),
+  );
+  await expect(sheetOf(page).locator(".chip")).toHaveText(
+    `Late ${weeksLate} wk · in progress`,
+  );
 });
 
 test("a problem step shows the specification and a passing result closes the step and the week", async ({

@@ -8,7 +8,7 @@ export const Route = createFileRoute("/p")({
       {
         name: "description",
         content:
-          "A public weekly record of Harvard CS50x in ten weeks: each week on time, late or missed against its own deadline.",
+          "A public weekly record of Harvard CS50x in ten weeks: each week on time or late against its own deadline.",
       },
     ],
   }),

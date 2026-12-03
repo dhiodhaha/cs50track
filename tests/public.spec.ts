@@ -55,9 +55,9 @@ test("the public page shows the record signed out, and goes private when switche
     await page.goto("/p");
 
     await expect(page).toHaveTitle(/CS50x progress record/);
-    await expect(
-      page.getByRole("heading", { name: "Ada Lovelace" }),
-    ).toBeVisible();
+    await expect(page.locator(".pub-eyebrow")).toHaveText(
+      "Ada Lovelace · CS50x",
+    );
     const target = new Date(
       `${targetDate(state.settings.startDate)}T00:00:00Z`,
     ).toLocaleDateString("en-GB", {
@@ -67,14 +67,23 @@ test("the public page shows the record signed out, and goes private when switche
       timeZone: "UTC",
     });
     await expect(page.locator(".pub-countdown")).toHaveText(
-      `Finishing by ${target} · 69 days left`,
+      `Finishing ${target} · 69 days left`,
     );
+    await expect(page.locator(".pub-shift")).toHaveText("Study week 1 of 10.");
 
     const api = await context.request.get("/api/public");
     expect(api.status()).toBe(200);
     const body = await api.json();
     const rows = page.locator(".pub-weeks > li");
     await expect(rows).toHaveCount(body.weeks.length);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: `0 of ${body.weeks.length} weeks done`,
+      }),
+    ).toBeVisible();
+    await expect(page.locator(".pub-bar > li")).toHaveCount(body.weeks.length);
+    await expect(page.locator(".pub-legend")).toContainText("2 this week");
     expect(body.weeks.length).toBeGreaterThanOrEqual(10);
     await expect(rows.first()).toContainText("Week 0");
     await expect(rows.first()).toContainText("This week");

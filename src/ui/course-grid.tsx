@@ -1,9 +1,9 @@
-import { Check, CircleAlert, Clock3, Star } from "lucide-react";
+import { Check, Clock3, Star } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { courseUnits } from "../lib/course";
 import { stepDone, unitSteps } from "../lib/flow";
 import type { CourseUnit } from "../lib/model";
-import { unitDeadline, weekRecord, type WeekStatus } from "../lib/pace";
+import { planOf, weekRecord, type WeekStatus } from "../lib/pace";
 import { useStudy } from "./context";
 import { friendlyDate } from "./format";
 import { RouteLink } from "./route-link";
@@ -12,7 +12,7 @@ import { stickerFor, stickerVars, thumbUrl } from "./unit-colors";
 const statusText: Record<WeekStatus, string> = {
   "on-time": "On time",
   late: "Late",
-  missed: "Missed",
+  overdue: "Late",
   current: "This week",
   upcoming: "Upcoming",
 };
@@ -20,7 +20,7 @@ const statusText: Record<WeekStatus, string> = {
 const statusIcon: Partial<Record<WeekStatus, typeof Check>> = {
   "on-time": Check,
   late: Clock3,
-  missed: CircleAlert,
+  overdue: Clock3,
 };
 
 export const unitCaption = (unit: CourseUnit) =>
@@ -68,6 +68,7 @@ export function CourseGrid({
 }) {
   const { state, flow, today } = useStudy();
   const records = weekRecord(state, today);
+  const plan = planOf(state, today);
   return (
     <section className="course" aria-labelledby="course-title">
       <h2 id="course-title" className="pill-label">
@@ -80,7 +81,7 @@ export function CourseGrid({
           const record = records.find((item) => item.unitId === unit.id);
           const Icon = record ? statusIcon[record.status] : undefined;
           const current = unit.id === currentUnitId;
-          const deadline = unitDeadline(unit.id, state.settings.startDate);
+          const { deadline } = plan.units[unit.id]!;
           const percent = steps.length ? (done / steps.length) * 100 : 0;
           return (
             <li key={unit.id}>
@@ -108,6 +109,8 @@ export function CourseGrid({
                       <span className="card-status" data-status={record.status}>
                         {Icon && <Icon size={14} aria-hidden />}
                         {statusText[record.status]}
+                        {record.lateWeeks > 0 && ` ${record.lateWeeks} wk`}
+                        {record.status === "overdue" && " · in progress"}
                       </span>
                     )}
                   </span>
