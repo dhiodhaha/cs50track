@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { courseUnits } from "../src/lib/course";
-import { stepDone, unitSteps, type Step } from "../src/lib/flow";
+import { stepDone, unitSteps } from "../src/lib/flow";
 import { formatMinutes, getPace } from "../src/lib/pace";
 import { createInitialState, dateInZone } from "../src/lib/schedule";
 import { friendlyDate, plural } from "../src/ui/format";
@@ -152,21 +152,16 @@ test("This week lists the current unit's steps in order, with the next marked an
     week1Steps.map((step) => step.title),
   );
 
-  const seen = new Map<Step["stage"], number>();
-  const words = {
-    lecture: "Lecture",
-    section: "Section",
-    shorts: "Short",
-    problems: "Problem",
-    project: "Milestone",
-  };
+  await expect(section.locator(".shelf-title")).toHaveText([
+    /^Lectures\s*1 of 5 done/,
+    /^Section/,
+    /^Shorts/,
+    /^Problem sets/,
+  ]);
+  await expect(section.locator(".tile-ordinal")).toHaveCount(0);
   for (const [index, step] of week1Steps.entries()) {
     const item = cards.nth(index);
-    const ordinal = (seen.get(step.stage) ?? 0) + 1;
-    seen.set(step.stage, ordinal);
     await expect(item).toHaveAttribute("href", `#session/${step.id}`);
-    await expect(item.locator(".tile-caption")).toHaveText(words[step.stage]);
-    await expect(item.locator(".tile-ordinal")).toHaveText(String(ordinal));
     const isDone = stepDone(step, state);
     await expect(item).toHaveAttribute("data-done", String(isDone));
     await expect(item.locator(".tile-chip", { hasText: "Done" })).toHaveCount(
@@ -176,7 +171,7 @@ test("This week lists the current unit's steps in order, with the next marked an
     await expect(item).toHaveAttribute("data-next", String(isNext));
     await expect(item.getByText("Up next")).toHaveCount(isNext ? 1 : 0);
     await expect(item.locator(".step-meta")).toContainText(
-      `${step.minutes} min`,
+      formatMinutes(step.minutes),
     );
   }
   await expect(section.locator('[data-next="true"]')).toHaveCount(1);
@@ -187,8 +182,6 @@ test("This week lists the current unit's steps in order, with the next marked an
       .nth(week1Steps.findIndex((step) => step.id === "week-1-mario"))
       .locator(".step-meta"),
   ).toContainText("No result yet");
-  await expect(cash.locator(".tile-caption")).toHaveText("Problem");
-  await expect(cash.locator(".tile-ordinal")).toHaveText("3");
 
   await cards.nth(1).click();
   await expect(page).toHaveURL(new RegExp(`#session/${secondLecture.id}$`));
@@ -249,25 +242,25 @@ test("a name typed in the public page dialog is saved when the dialog closes", a
 });
 
 const widths = [
-  { width: 1440, columns: 3 },
-  { width: 1024, columns: 3 },
-  { width: 768, columns: 2 },
-  { width: 390, columns: 1 },
-  { width: 320, columns: 1 },
+  { width: 1440, columns: 3, tiles: 6 },
+  { width: 1024, columns: 3, tiles: 5 },
+  { width: 768, columns: 2, tiles: 4 },
+  { width: 390, columns: 1, tiles: 2 },
+  { width: 320, columns: 1, tiles: 1 },
 ];
 
-test("three columns at 1440px down to one at 390px, with no horizontal scroll at any width", async ({
+test("unit cards go from three columns to one and step tiles from six to one, with no horizontal scroll at any width", async ({
   page,
 }) => {
   await freshState(page, finishedBefore(secondLecture.id));
-  for (const { width, columns: expected } of widths) {
+  for (const { width, columns: expected, tiles } of widths) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/#home");
     await expect(page.locator(".step-card").first()).toBeVisible();
     await expect(page.locator(".course-card")).toHaveCount(12);
     await noOverflow(page, `course page at ${width}`);
-    expect(await columns(page, ".step-card"), `step cards at ${width}`).toBe(
-      expected,
+    expect(await columns(page, ".step-card"), `step tiles at ${width}`).toBe(
+      tiles,
     );
     expect(await columns(page, ".course-card"), `unit cards at ${width}`).toBe(
       expected,

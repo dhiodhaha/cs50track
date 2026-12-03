@@ -42,29 +42,11 @@ export function latestInGroup(
     .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt))[0];
 }
 
-/** The singular word a tile shows above its number. */
-export const stageCaption: Record<Stage, string> = {
-  lecture: "Lecture",
-  section: "Section",
-  shorts: "Short",
-  problems: "Problem",
-  project: "Milestone",
-};
-
 /** The heading a group of steps sits under in the week sheet and the outline. */
 export const stageHeading: Record<Stage, string> = {
   ...stageLabels,
   project: "Milestones",
 };
-
-/** Position of a step among the steps of its own stage, from 1. */
-export function stageOrdinal(step: Step, steps: Step[]): number {
-  return (
-    steps
-      .filter((item) => item.stage === step.stage)
-      .findIndex((item) => item.id === step.id) + 1
-  );
-}
 
 export type StageGroup = { stage: Stage; steps: Step[] };
 
